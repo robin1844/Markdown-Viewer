@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown Viewer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --bg2: #f7f6f3;
+    --border: rgba(0,0,0,0.1);
+    --border2: rgba(0,0,0,0.18);
+    --text: #1a1a18;
+    --text2: #6b6b68;
+    --text3: #a0a09c;
+    --radius: 6px;
+    --mono: 'Menlo', 'Consolas', monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --bg2: #252522;
+      --border: rgba(255,255,255,0.1);
+      --border2: rgba(255,255,255,0.18);
+      --text: #e8e8e4;
+      --text2: #8f8f8a;
+      --text3: #5a5a56;
+    }
+  }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  #toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+    flex-shrink: 0;
+  }
+
+  .tb-title {
+    font-size: 12px;
+    color: var(--text3);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    margin-right: auto;
+  }
+
+  .tb-btn {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border2);
+    background: transparent;
+    color: var(--text2);
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: background 0.1s, color 0.1s;
+  }
+
+  .tb-btn:hover { background: var(--border); color: var(--text); }
+  .tb-btn.active { background: var(--bg); color: var(--text3); border-color: var(--border); opacity: 0.5; cursor: default; }
+  .tb-btn.active:hover { background: var(--bg); color: var(--text3); }
+  .tb-btn.copy-btn { color: var(--text2); }
+  .tb-btn.copy-btn.copied { color: #3a7a4a; border-color: #3a7a4a; }
+
+  .sr-only {
+    position: absolute;
+    width: 1px; height: 1px;
+    padding: 0; margin: -1px;
+    overflow: hidden;
+    clip: rect(0,0,0,0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  #panes {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  #editor-pane {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+  }
+
+  #editor {
+    flex: 1;
+    border: none;
+    outline: none;
+    padding: 1.5rem;
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.65;
+    background: var(--bg);
+    color: var(--text);
+    resize: none;
+    tab-size: 2;
+  }
+
+  #divider {
+    width: 1px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  #preview-pane {
+    flex: 1;
+    overflow-y: auto;
+    min-width: 0;
+  }
+
+  #preview {
+    padding: 2rem 2.5rem;
+    max-width: 720px;
+  }
+
+  /* Mode switching */
+  body.mode-edit #preview-pane,
+  body.mode-edit #divider { display: none; }
+  body.mode-preview #editor-pane,
+  body.mode-preview #divider { display: none; }
+  body.mode-preview #preview-pane { flex: 1; }
+
+  /* Rich text typography */
+  #preview h1 { font-size: 1.75rem; font-weight: 600; margin: 0 0 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
+  #preview h2 { font-size: 1.25rem; font-weight: 600; margin: 1.75rem 0 0.5rem; }
+  #preview h3 { font-size: 1.05rem; font-weight: 600; margin: 1.4rem 0 0.4rem; }
+  #preview h4, #preview h5, #preview h6 { font-size: 1rem; font-weight: 600; margin: 1.2rem 0 0.3rem; }
+  #preview p { margin: 0 0 0.85rem; line-height: 1.75; font-size: 15px; }
+  #preview ul, #preview ol { margin: 0 0 0.85rem; padding-left: 1.5rem; }
+  #preview li { margin-bottom: 3px; line-height: 1.7; font-size: 15px; }
+  #preview li + li { margin-top: 2px; }
+  #preview blockquote {
+    border-left: 3px solid var(--border2);
+    margin: 1rem 0;
+    padding: 0.3rem 0 0.3rem 1rem;
+    color: var(--text2);
+    font-style: italic;
+  }
+  #preview code {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg2);
+    padding: 2px 5px;
+    border-radius: 3px;
+  }
+  #preview pre {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem;
+    overflow-x: auto;
+    margin: 0 0 1rem;
+  }
+  #preview pre code { background: none; padding: 0; font-size: 13px; }
+  #preview table { border-collapse: collapse; width: 100%; margin: 0 0 1rem; font-size: 14px; }
+  #preview th { background: var(--bg2); font-weight: 600; text-align: left; padding: 8px 12px; border: 1px solid var(--border); }
+  #preview td { padding: 7px 12px; border: 1px solid var(--border); }
+  #preview tr:nth-child(even) td { background: var(--bg2); }
+  #preview hr { border: none; border-top: 1px solid var(--border); margin: 1.5rem 0; }
+  #preview a { color: #2563eb; text-decoration: none; }
+  #preview a:hover { text-decoration: underline; }
+  #preview strong { font-weight: 600; }
+  #preview img { max-width: 100%; border-radius: var(--radius); }
+
+  #empty {
+    padding: 4rem 2rem;
+    text-align: center;
+    color: var(--text3);
+    font-size: 14px;
+    line-height: 1.7;
+  }
+</style>
+</head>
+<body class="mode-preview">
+
+<div id="announcer" aria-live="assertive" aria-atomic="true" class="sr-only"></div>
+
+<div id="toolbar">
+  <span class="tb-title">Markdown Viewer</span>
+  <button class="tb-btn" id="btn-edit" onclick="if(this.getAttribute('aria-disabled')!=='true') setMode('edit')">Edit</button>
+  <button class="tb-btn active" id="btn-preview" onclick="if(this.getAttribute('aria-disabled')!=='true') setMode('preview')">Preview</button>
+  <button class="tb-btn" id="btn-split" onclick="if(this.getAttribute('aria-disabled')!=='true') setMode('split')">Split</button>
+  <button class="tb-btn copy-btn" id="btn-copy" onclick="copyHTML()">Copy HTML</button>
+  <button class="tb-btn" onclick="saveHTML()">Save as HTML</button>
+  <button class="tb-btn copy-btn" id="btn-copy-txt" onclick="copyPlain()">Copy plain text</button>
+  <button class="tb-btn" onclick="savePlain()">Save as plain text</button>
+  <button class="tb-btn" onclick="clearAll()">Clear</button>
+</div>
+
+<div id="panes">
+  <section id="editor-pane" aria-label="Edit pane">
+    <h2 class="sr-only">Edit pane</h2>
+    <textarea id="editor" placeholder="Paste your Markdown here…" spellcheck="false" oninput="render()"></textarea>
+  </section>
+  <div id="divider" role="separator" aria-hidden="true"></div>
+  <section id="preview-pane" aria-label="Preview pane">
+    <h2 class="sr-only">Preview pane</h2>
+    <span id="preview-top" tabindex="-1" class="sr-only">Start of preview</span>
+    <div id="preview"></div>
+  </section>
+</div>
+
+<script>
+  marked.setOptions({ breaks: true, gfm: true });
+
+  const editor = document.getElementById('editor');
+  const preview = document.getElementById('preview');
+
+  const SAMPLE = `# Welcome to Markdown Viewer
+
+In Split view, paste any Markdown text and see it rendered instantly. In Edit mode, paste some Markdown, then switch to Preview to see it formatted.
+
+## Features
+
+- Headings (H1-H6)
+- **Bold** and *italic* text
+- \`inline code\` and fenced code blocks
+- Tables, blockquotes, and lists
+- Horizontal rules and links
+
+## Example table
+
+| Feature | Supported |
+|---------|-----------|
+| Headings | yes |
+| Tables | yes |
+| Code blocks | yes |
+| Links | yes |
+| Dark mode | yes |
+
+## New to Markdown?
+
+If you are not familiar with Markdown, the [Markdown Guide](https://www.markdownguide.org/basic-syntax/) is an excellent place to start. It covers everything from headings and lists to tables and links, with clear examples of how each element is written and how it appears when rendered.
+
+---
+
+## Keyboard shortcuts
+
+- Ctrl+1 - Edit mode
+- Ctrl+2 - Preview mode
+- Ctrl+3 - Split mode
+`;
+
+  function render() {
+    const md = editor.value.trim();
+    if (!md) {
+      preview.innerHTML = '<div id="empty">Paste markdown in Edit or Split mode<br>to see your formatted document here.</div>';
+      return;
+    }
+    preview.innerHTML = marked.parse(md);
+  }
+
+  function setMode(mode) {
+    // Announce immediately, before any DOM changes
+    var labels = { edit: 'Edit mode', preview: 'Preview mode', split: 'Split mode' };
+    var announcer = document.getElementById('announcer');
+    announcer.textContent = '';
+    announcer.textContent = labels[mode];
+
+    // Delay DOM updates so JAWS processes the announcement first
+    setTimeout(function() {
+      document.body.className = 'mode-' + mode;
+      ['edit', 'preview', 'split'].forEach(function(m) {
+        var btn = document.getElementById('btn-' + m);
+        var isActive = (m === mode);
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-disabled', isActive ? 'true' : 'false');
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      });
+      if (mode === 'edit' || mode === 'split') {
+        editor.focus();
+        editor.setSelectionRange(0, 0);
+        editor.scrollTop = 0;
+      } else if (mode === 'preview') {
+        var top = document.getElementById('preview-top');
+        top.focus();
+        document.getElementById('preview-pane').scrollTop = 0;
+      }
+    }, 100);
+  }
+
+  function saveHTML() {
+    const md = editor.value.trim();
+    if (!md) return;
+    const html = marked.parse(md);
+    const firstLine = md.split('\n')[0].replace(/^#+\s*/, '').trim();
+    const filename = (firstLine || 'document').replace(/[^a-z0-9\s-]/gi, '').trim().replace(/\s+/g, '-').toLowerCase() + '.htm';
+    const full = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<title>${firstLine || 'Document'}</title>\n<style>\n  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1.5rem; line-height: 1.75; color: #1a1a18; }\n  h1 { font-size: 1.75rem; border-bottom: 1px solid #e0e0da; padding-bottom: 0.5rem; }\n  h2 { font-size: 1.25rem; } h3 { font-size: 1.05rem; }\n  code { font-family: Menlo, Consolas, monospace; font-size: 12px; background: #f5f5f0; padding: 2px 5px; border-radius: 3px; }\n  pre { background: #f5f5f0; border: 1px solid #e0e0da; border-radius: 6px; padding: 1rem; overflow-x: auto; }\n  pre code { background: none; padding: 0; }\n  table { border-collapse: collapse; width: 100%; }\n  th, td { padding: 7px 12px; border: 1px solid #e0e0da; text-align: left; }\n  th { background: #f5f5f0; font-weight: 600; }\n  blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding: 0.3rem 0 0.3rem 1rem; color: #666; font-style: italic; }\n  a { color: #2563eb; }\n</style>\n</head>\n<body>\n${html}\n</body>\n</html>`;
+    const blob = new Blob([full], { type: 'text/html' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function stripMarkdown(md) {
+    return md
+      .replace(/^#{1,6}\s+/gm, '')           // headings
+      .replace(/(\*\*|__)(.*?)\1/g, '$2')     // bold
+      .replace(/(\*|_)(.*?)\1/g, '$2')        // italic
+      .replace(/~~(.*?)~~/g, '$1')            // strikethrough
+      .replace(/`{3}[\s\S]*?`{3}/gm, '')      // fenced code blocks
+      .replace(/`([^`]+)`/g, '$1')            // inline code
+      .replace(/^\s*[-*+]\s+/gm, '')          // unordered list markers
+      .replace(/^\s*\d+\.\s+/gm, '')          // ordered list markers
+      .replace(/^\s*>\s+/gm, '')              // blockquotes
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // links
+      .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1') // images
+      .replace(/^\s*[-*_]{3,}\s*$/gm, '')     // horizontal rules
+      .replace(/^\|.*\|$/gm, line =>          // tables: strip pipes and extra spaces
+        line.replace(/^\||\|$/g, '').split('|').map(c => c.trim()).join('  '))
+      .replace(/^\s*[-|: ]+\s*$/gm, '')       // table separator rows
+      .replace(/\n{3,}/g, '\n\n')             // collapse excess blank lines
+      .trim();
+  }
+
+  function copyPlain() {
+    const md = editor.value.trim();
+    if (!md) return;
+    navigator.clipboard.writeText(stripMarkdown(md)).then(() => {
+      const btn = document.getElementById('btn-copy-txt');
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = 'Copy plain text'; btn.classList.remove('copied'); }, 1800);
+    });
+  }
+
+  function savePlain() {
+    const md = editor.value.trim();
+    if (!md) return;
+    const firstLine = md.split('\n')[0].replace(/^#+\s*/, '').trim();
+    const filename = (firstLine || 'document').replace(/[^a-z0-9\s-]/gi, '').trim().replace(/\s+/g, '-').toLowerCase() + '.txt';
+    const blob = new Blob([stripMarkdown(md)], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function clearAll() {
+    editor.value = '';
+    render();
+  }
+
+  function copyHTML() {
+    const md = editor.value.trim();
+    if (!md) return;
+    const html = marked.parse(md);
+    navigator.clipboard.writeText(html).then(() => {
+      const btn = document.getElementById('btn-copy');
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = 'Copy HTML';
+        btn.classList.remove('copied');
+      }, 1800);
+    });
+  }
+
+  document.addEventListener('keydown', function(e) {
+    if (e.ctrlKey && e.key === '1') { e.preventDefault(); setMode('edit'); }
+    if (e.ctrlKey && e.key === '2') { e.preventDefault(); setMode('preview'); }
+    if (e.ctrlKey && e.key === '3') { e.preventDefault(); setMode('split'); }
+  });
+
+  editor.value = SAMPLE;
+  render();
+  // Set initial ARIA state to match mode-preview
+  ['edit', 'preview', 'split'].forEach(function(m) {
+    var btn = document.getElementById('btn-' + m);
+    var isActive = (m === 'preview');
+    btn.setAttribute('aria-disabled', isActive ? 'true' : 'false');
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+</script>
+</body>
+</html>
